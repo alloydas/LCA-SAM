@@ -1,0 +1,106 @@
+# ------------------------
+# Python / build junk
+# ------------------------
+__pycache__/
+*.py[cod]
+*.so
+*.pyd
+*.egg-info/
+dist/
+build/
+
+# ------------------------
+# Virtual envs / conda
+# ------------------------
+.env
+.venv/
+venv/
+*.swp
+
+# ------------------------
+# IDE / editor configs
+# ------------------------
+.vscode/
+.idea/
+*.code-workspace
+
+# ------------------------
+# Datasets and large raw data
+# ------------------------
+data/
+datasets/
+*/datasets/
+*/data/
+*.zip
+*.tar
+*.tar.gz
+*.csv
+*.h5
+
+# ------------------------
+# Model checkpoints & weights
+# ------------------------
+checkpoints/
+checkpoints_*/
+runs/
+logs/
+wandb/
+output/
+outputs/
+*.pth
+*.pt
+*.ckpt
+*.onnx
+
+# ------------------------
+# Training artifacts
+# ------------------------
+*.log
+*.tmp
+*.bak
+
+# ------------------------
+# Jupyter
+# ------------------------
+.ipynb_checkpoints/
+*.ipynb~
+
+
+# ------------------------
+# trained models
+# ------------------------
+trained_models/
+trained_model/
+
+# ------------------------
+# examples
+# ------------------------
+examples/
+examples_*/
+
+# ------------------------
+# histograms
+# ------------------------
+histograms_*/
+histogram/
+hist_output/
+
+# ------------------------
+# experiment / artifact dirs (large)
+# ------------------------
+ckpts*/
+lsa_plus*/
+viz/
+val_vis*/
+pretrained_checkpoint/
+segment-anything/
+
+# ------------------------
+# editor / OS / local config
+# ------------------------
+.DS_Store
+.claude/
+
+# evaluation outputs
+eval_results/
+*.json.tmp

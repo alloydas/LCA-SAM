@@ -1,0 +1,1289 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lighting-aware SAM · WACV 2027</title>
+    <script>
+      // Apply the saved light/dark choice before paint (same "theme" key as the main site).
+      try {
+        var t = localStorage.getItem("theme");
+        if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    </script>
+    <meta
+      name="description"
+      content="Lighting-aware Unified Model for Instance Segmentation (WACV 2027): a lightweight Lighting Convolutional Attention adapter that keeps SAM accurate under real-world illumination changes."
+    />
+    <meta property="og:title" content="Lighting-aware Unified Model for Instance Segmentation · WACV 2027" />
+    <meta property="og:description" content="A three-gate attention adapter that makes frozen SAM, HQ-SAM and SAM 3 robust to lighting changes." />
+    <meta property="og:image" content="https://alloydas.github.io/LCA-SAM/assets/q0.jpg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #ffffff;
+        --bg-soft: #f6f7f9;
+        --card: #ffffff;
+        --ink: #16181d;
+        --ink-2: #4b5260;
+        --ink-3: #7a8190;
+        --line: #e4e7ec;
+        --accent: #d97706;
+        --accent-2: #7c3aed;
+        --sam: #9aa3b2;
+        --lca: #d97706;
+        --good: #16a34a;
+        --chip: #f1f2f5;
+        --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 6px 20px rgba(16, 24, 40, 0.06);
+        --grad: linear-gradient(95deg, #f59e0b 0%, #e2692d 40%, #7c3aed 100%);
+        --radius: 14px;
+        --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+        --display: "Space Grotesk", var(--sans);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #0e1015;
+          --bg-soft: #151821;
+          --card: #171a23;
+          --ink: #eceef3;
+          --ink-2: #b3b9c6;
+          --ink-3: #8a91a0;
+          --line: #262b36;
+          --sam: #5d6575;
+          --chip: #1f2330;
+          --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+        }
+      }
+      :root[data-theme="dark"] {
+        --bg: #0e1015;
+        --bg-soft: #151821;
+        --card: #171a23;
+        --ink: #eceef3;
+        --ink-2: #b3b9c6;
+        --ink-3: #8a91a0;
+        --line: #262b36;
+        --sam: #5d6575;
+        --chip: #1f2330;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 64px;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.6 var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+      }
+      img {
+        max-width: 100%;
+        display: block;
+      }
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+      .narrow {
+        max-width: 760px;
+        margin: 0 auto;
+      }
+
+      /* Nav */
+      nav.top {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: color-mix(in srgb, var(--bg) 88%, transparent);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid var(--line);
+      }
+      nav.top .wrap {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        height: 54px;
+      }
+      .brand {
+        font: 700 16px var(--display);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .navlinks {
+        display: flex;
+        gap: 16px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        font-size: 13px;
+        color: var(--ink-2);
+        flex: 1;
+      }
+      .navlinks a {
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .navlinks a:hover {
+        color: var(--ink);
+      }
+      .themebtn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font: 500 13px var(--sans);
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid var(--line);
+        padding: 5px 12px;
+        border-radius: 999px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .themebtn:hover {
+        background: var(--chip);
+      }
+      .themebtn:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .navbtn {
+        font: 600 13px var(--sans);
+        background: var(--ink);
+        color: var(--bg);
+        padding: 6px 14px;
+        border-radius: 999px;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+
+      /* Hero */
+      header.hero {
+        text-align: center;
+        padding: 56px 0 24px;
+      }
+      .eyebrow {
+        font: 500 12px var(--mono);
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--ink-3);
+      }
+      h1 {
+        font: 700 clamp(30px, 5vw, 46px) / 1.12 var(--display);
+        letter-spacing: -0.02em;
+        margin: 14px auto 18px;
+        max-width: 860px;
+      }
+      .grad {
+        background: var(--grad);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .authors {
+        font-size: 16px;
+        line-height: 1.9;
+      }
+      .authors a {
+        text-decoration: none;
+        border-bottom: 1px solid var(--line);
+      }
+      .authors sup {
+        color: var(--accent);
+      }
+      .affil {
+        color: var(--ink-3);
+        font-size: 14px;
+        margin-top: 2px;
+      }
+      .btns {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        margin: 22px 0 8px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font: 600 14px var(--sans);
+        padding: 9px 18px;
+        border-radius: 999px;
+        background: var(--ink);
+        color: var(--bg);
+        text-decoration: none;
+        border: 1px solid var(--ink);
+      }
+      .btn.ghost {
+        background: transparent;
+        color: var(--ink);
+        border-color: var(--line);
+      }
+      .btn:hover {
+        opacity: 0.88;
+      }
+      .tldr {
+        max-width: 760px;
+        margin: 24px auto 0;
+        text-align: left;
+        background: var(--bg-soft);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 14px 18px;
+        font-size: 15px;
+      }
+      .tldr b.k {
+        display: block;
+        font: 500 11px var(--mono);
+        letter-spacing: 0.12em;
+        color: var(--ink-3);
+        margin-bottom: 4px;
+      }
+
+      /* Panels and controls */
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        padding: 16px;
+      }
+      .seg {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        background: var(--chip);
+        border-radius: 999px;
+        padding: 4px;
+      }
+      .seg button {
+        font: 500 13px var(--sans);
+        border: 0;
+        background: transparent;
+        color: var(--ink-2);
+        padding: 6px 14px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .seg button[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--bg);
+      }
+      .seg button:focus-visible,
+      .btn:focus-visible,
+      .tile:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 20px;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 14px;
+        font-size: 13px;
+        color: var(--ink-2);
+      }
+      .controls label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        cursor: pointer;
+      }
+      .cap {
+        font-size: 13px;
+        color: var(--ink-3);
+        margin: 10px 2px 0;
+      }
+      .cap b {
+        color: var(--ink-2);
+      }
+
+      /* Hero relight demo */
+      .relight {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+      }
+      .relight figure {
+        margin: 0;
+        position: relative;
+      }
+      .relight img {
+        width: 100%;
+        aspect-ratio: 2 / 3;
+        object-fit: cover;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+      }
+      .relight figcaption {
+        font: 500 12px var(--mono);
+        color: var(--ink-3);
+        margin-top: 6px;
+        text-align: center;
+      }
+      .relight figure.on img {
+        outline: 3px solid var(--accent);
+        outline-offset: -3px;
+      }
+
+      /* Sections */
+      section {
+        padding: 56px 0 8px;
+      }
+      .sec-head {
+        text-align: center;
+        max-width: 760px;
+        margin: 0 auto 22px;
+      }
+      .sec-head .bar {
+        width: 34px;
+        height: 3px;
+        border-radius: 3px;
+        background: var(--grad);
+        margin: 0 auto 14px;
+      }
+      h2 {
+        font: 600 clamp(24px, 3.4vw, 32px) / 1.2 var(--display);
+        letter-spacing: -0.01em;
+        margin: 8px 0 10px;
+      }
+      h3 {
+        font: 600 18px var(--display);
+        margin: 0 0 6px;
+      }
+      .lede {
+        color: var(--ink-2);
+        font-size: 15.5px;
+      }
+      .abstract p {
+        text-align: justify;
+        hyphens: auto;
+        color: var(--ink-2);
+      }
+
+      /* Tiles index */
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 10px;
+      }
+      .tile {
+        display: flex;
+        flex-direction: column;
+        text-decoration: none;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        transition:
+          transform 0.15s ease,
+          box-shadow 0.15s ease;
+      }
+      .tile:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--shadow);
+      }
+      .tile img {
+        aspect-ratio: 4 / 3;
+        object-fit: cover;
+        background: var(--bg-soft);
+      }
+      .tile span {
+        padding: 8px 10px 10px;
+        font: 600 13px var(--sans);
+        line-height: 1.3;
+      }
+      .tile small {
+        display: block;
+        font: 400 11px var(--mono);
+        color: var(--ink-3);
+        margin-top: 2px;
+      }
+
+      /* Cards grid */
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 12px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 16px;
+      }
+      .card p {
+        margin: 0;
+        color: var(--ink-2);
+        font-size: 14.5px;
+      }
+      .card .k {
+        font: 500 11px var(--mono);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      .two {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+        align-items: start;
+      }
+
+      /* Charts */
+      .chart svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      .legend {
+        display: flex;
+        gap: 16px;
+        justify-content: center;
+        font-size: 13px;
+        color: var(--ink-2);
+        margin-top: 6px;
+      }
+      .legend i {
+        display: inline-block;
+        width: 11px;
+        height: 11px;
+        border-radius: 3px;
+        margin-right: 6px;
+        vertical-align: -1px;
+      }
+      .stat {
+        font: 700 34px var(--display);
+        line-height: 1.1;
+      }
+      .stat.grad {
+        display: inline-block;
+      }
+
+      /* Table */
+      table.heat {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+      }
+      table.heat th,
+      table.heat td {
+        padding: 9px 10px;
+        text-align: center;
+        border-bottom: 1px solid var(--line);
+      }
+      table.heat th {
+        font: 500 12px var(--mono);
+        color: var(--ink-3);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      table.heat td:first-child {
+        text-align: left;
+        font-weight: 600;
+      }
+      table.heat td.best {
+        font-weight: 700;
+        color: var(--good);
+      }
+
+      /* Weather */
+      .wx .bars {
+        margin-top: 10px;
+        display: grid;
+        gap: 6px;
+      }
+      .wx .row {
+        display: grid;
+        grid-template-columns: 70px 1fr 52px;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+        color: var(--ink-2);
+      }
+      .wx .track {
+        height: 10px;
+        background: var(--chip);
+        border-radius: 99px;
+        overflow: hidden;
+      }
+      .wx .fill {
+        height: 100%;
+        border-radius: 99px;
+      }
+      .wx .delta {
+        font: 700 22px var(--display);
+        color: var(--good);
+      }
+
+      pre.bib {
+        background: var(--bg-soft);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 16px;
+        overflow-x: auto;
+        font: 13px/1.55 var(--mono);
+        color: var(--ink-2);
+        position: relative;
+      }
+      .copy {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        font: 500 12px var(--sans);
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--ink);
+        border-radius: 999px;
+        padding: 4px 12px;
+        cursor: pointer;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        margin-top: 64px;
+        padding: 24px 0 40px;
+        color: var(--ink-3);
+        font-size: 13px;
+        text-align: center;
+      }
+      .zoom {
+        cursor: zoom-in;
+      }
+      dialog.lightbox {
+        border: 0;
+        padding: 0;
+        background: transparent;
+        max-width: 96vw;
+        max-height: 92vh;
+      }
+      dialog.lightbox::backdrop {
+        background: rgba(0, 0, 0, 0.8);
+      }
+      dialog.lightbox img {
+        max-width: 96vw;
+        max-height: 92vh;
+        border-radius: 10px;
+        background: #fff;
+      }
+
+      @media (max-width: 760px) {
+        .relight {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .two {
+          grid-template-columns: 1fr;
+        }
+        .navlinks {
+          display: none;
+        }
+        nav.top .wrap {
+          justify-content: space-between;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        .tile {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="top" aria-label="Page sections">
+      <div class="wrap">
+        <a class="brand" href="#top">Lighting-aware SAM</a>
+        <div class="navlinks">
+          <a href="#abstract">Abstract</a>
+          <a href="#overview">Overview</a>
+          <a href="#results">Results</a>
+          <a href="#data">Data</a>
+          <a href="#method">Method</a>
+          <a href="#benchmarks">Benchmarks</a>
+          <a href="#examples">Examples</a>
+          <a href="#weather">Real weather</a>
+          <a href="#cost">Cost</a>
+          <a href="#bibtex">BibTeX</a>
+        </div>
+        <button class="themebtn" type="button" id="themebtn" aria-label="Switch to light mode">☀ Light</button>
+        <a class="navbtn" href="https://arxiv.org/abs/2605.20436">arXiv ↗</a>
+      </div>
+    </nav>
+
+    <main id="top">
+      <header class="hero wrap">
+        <div class="eyebrow">WACV 2027 · Instance segmentation · Robust perception</div>
+        <h1><span class="grad">Lighting-aware</span> Unified Model for Instance Segmentation</h1>
+        <div class="authors">
+          Qisai Liu<sup>*</sup> &nbsp; <a href="https://alloydas.github.io/">Alloy Das</a><sup>*</sup> &nbsp; Zhanhong Jiang &nbsp; Joshua R. Waite<br />
+          Aditya Balu &nbsp; Adarsh Krishnamurthy &nbsp;
+          <a href="https://www.engineering.iastate.edu/people/profile/soumiks/">Soumik Sarkar</a>
+        </div>
+        <div class="affil">Iowa State University · <sup style="color: var(--accent)">*</sup>Equal contribution</div>
+        <div class="btns">
+          <a class="btn" href="https://arxiv.org/abs/2605.20436">Paper (arXiv)</a>
+          <a class="btn" href="https://arxiv.org/pdf/2605.20436">PDF</a>
+          <a class="btn" href="https://github.com/alloydas/LCA-SAM">Code</a>
+          <a class="btn ghost" href="#results">Results ↓</a>
+          <a class="btn ghost" href="#bibtex">BibTeX</a>
+        </div>
+        <div class="tldr">
+          <b class="k">TL;DR</b>
+          A small three-gate attention adapter, trained on pairs of clean and re-lit images, keeps a
+          <b>frozen</b> SAM, HQ-SAM or SAM 3 accurate when the lighting changes. It adds 2–6% of the parameters and transfers to real fog, night, rain
+          and snow with no target-domain training.
+        </div>
+      </header>
+
+      <!-- Hero demo -->
+      <div class="wrap">
+        <div class="panel" aria-labelledby="relight-h">
+          <div class="controls">
+            <span id="relight-h"><b>Re-light one scene</b></span>
+            <div class="seg" role="group" aria-label="Lighting severity">
+              <button type="button" data-sev="0" aria-pressed="true">Clean</button>
+              <button type="button" data-sev="1" aria-pressed="false">Severity 1</button>
+              <button type="button" data-sev="2" aria-pressed="false">Severity 2</button>
+              <button type="button" data-sev="3" aria-pressed="false">Severity 3</button>
+            </div>
+            <label><input type="checkbox" id="gt" /> Show ground-truth masks</label>
+          </div>
+          <div class="relight" id="relight">
+            <figure data-i="0" class="on">
+              <img src="assets/sev0.jpg" alt="COCO skiing scene, clean lighting" />
+              <figcaption>Clean</figcaption>
+            </figure>
+            <figure data-i="1">
+              <img src="assets/sev1.jpg" alt="Same scene, severity 1 lighting" />
+              <figcaption>Severity 1</figcaption>
+            </figure>
+            <figure data-i="2">
+              <img src="assets/sev2.jpg" alt="Same scene, severity 2 lighting" />
+              <figcaption>Severity 2</figcaption>
+            </figure>
+            <figure data-i="3">
+              <img src="assets/sev3.jpg" alt="Same scene, severity 3 lighting" />
+              <figcaption>Severity 3</figcaption>
+            </figure>
+          </div>
+          <p class="cap">
+            PLAP re-lights a COCO image at three severity tiers. <b>The masks never move</b>: every variant shares the clean image's ground truth,
+            which gives a direct training signal for lighting invariance. Toggle the masks to check.
+          </p>
+        </div>
+      </div>
+
+      <section id="abstract" class="wrap narrow abstract" aria-labelledby="abstract-h">
+        <div class="sec-head">
+          <div class="bar"></div>
+          <h2 id="abstract-h">Abstract</h2>
+        </div>
+        <p>
+          Foundation models such as the Segment Anything Model (SAM) generalize well but degrade under real-world illumination changes. We address
+          this with Lighting Convolutional Attention (LCA), a lightweight attention module that equips a frozen encoder with trainable
+          illumination-aware feature adaptation. LCA combines a channel, a spatial, and a fixed Laplacian contrast gate by conjunctive multiplicative
+          fusion, so a feature survives only where global, local, and physical edge cues agree. We train it with paired clean and re-lit images under
+          a prediction consistency loss, and release a Unity-based synthetic dataset with physically accurate lighting. We study prompted mask
+          prediction under illumination change, where every mask is decoded from a ground-truth prompt. Across COCO, VOC, Cityscapes, Unity, and real
+          adverse-weather imagery from ACDC, LCA improves over its frozen backbone on both SAM and SAM 3, improves robustness to illumination changes,
+          and transfers to real adverse conditions with no target-domain training.
+        </p>
+      </section>
+
+      <section id="overview" class="wrap" aria-labelledby="overview-h">
+        <div class="sec-head">
+          <div class="bar"></div>
+          <h2 id="overview-h">One frozen encoder, three gates, two streams</h2>
+          <p class="lede">
+            Clean and re-lit images pass through the same frozen SAM encoder with LCA modules in its last blocks. Only the adapter, its scalar gates
+            and the mask decoder train.
+          </p>
+        </div>
+        <div class="panel"><img class="zoom" src="assets/lca_pipeline.jpg" alt="PLAP-LCA pipeline overview" /></div>
+        <div class="cards" style="margin-top: 14px">
+          <div class="card">
+            <div class="k">1 · Re-light</div>
+            <h3>Pairs that share one label</h3>
+            <p>Image-space augmentation (PLAP) and a physically rendered Unity dataset produce clean and variant views of the same scene.</p>
+          </div>
+          <div class="card">
+            <div class="k">2 · Gate</div>
+            <h3>Three cues must agree</h3>
+            <p>Channel, spatial and Laplacian contrast gates are multiplied, so a feature survives only where all three keep it.</p>
+          </div>
+          <div class="card">
+            <div class="k">3 · Agree</div>
+            <h3>Same prompt, same mask</h3>
+            <p>Both streams are decoded with the same prompt, and a consistency loss penalizes any difference caused only by lighting.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="results" class="wrap" aria-labelledby="results-h">
+        <div class="sec-head">
+          <div class="bar"></div>
+          <h2 id="results-h">Results</h2>
+          <p class="lede">Pick a part of the paper.</p>
+        </div>
+        <div class="tiles">
+          <a class="tile" href="#data"
+            ><img src="assets/sev3.jpg" alt="" loading="lazy" /><span>Two ways to re-light<small>PLAP + Unity data</small></span></a
+          >
+          <a class="tile" href="#method"
+            ><img src="assets/lca_module_detail.jpg" alt="" loading="lazy" /><span>Three gates<small>The LCA module</small></span></a
+          >
+          <a class="tile" href="#benchmarks"
+            ><img src="assets/instance_city.jpg" alt="" loading="lazy" /><span>Every backbone improves<small>4 benchmarks</small></span></a
+          >
+          <a class="tile" href="#examples"
+            ><img src="assets/q0.jpg" alt="" loading="lazy" /><span>SAM floods, LCA isolates<small>6 examples</small></span></a
+          >
+          <a class="tile" href="#robustness"
+            ><img src="assets/robust_city.jpg" alt="" loading="lazy" /><span>Degrades least<small>Severity 3</small></span></a
+          >
+          <a class="tile" href="#weather"
+            ><img src="assets/q3.jpg" alt="" loading="lazy" /><span>Real fog, night, rain, snow<small>ACDC transfer</small></span></a
+          >
+        </div>
+      </section>
+
+      <section id="data" class="wrap" aria-labelledby="data-h">
+        <div class="sec-head">
+          <div class="eyebrow">Data</div>
+          <h2 id="data-h">Two ways to re-light a scene</h2>
+          <p class="lede">Lighting never moves object geometry, so masks, boxes and labels stay valid across every variant.</p>
+        </div>
+        <div class="two">
+          <div class="card">
+            <div class="k">PLAP · any dataset</div>
+            <h3>Pairwise Lighting Augmentation Pipeline</h3>
+            <p>
+              Composes physically motivated operations, such as exposure in linear light, directional shadow, warm or cool colour temperature,
+              vignetting, contrast, gamma, film grain and haze. Conflict-aware sampling avoids contradictory pairs, and three severity tiers bound
+              both the strength and the number of operations.
+            </p>
+          </div>
+          <div class="card">
+            <div class="k">Unity · physically rendered</div>
+            <h3>A synthetic dataset with real light transport</h3>
+            <p>
+              A lighting rig controls sun angle, colour temperature, indoor intensity and fill lights in indoor apartment scenes. Each viewpoint is
+              rendered under Clean, Mild, Moderate and Severe lighting with pixel-perfect instance masks:
+              <b>164 classes, 1,398 train / 251 val images</b>.
+            </p>
+          </div>
+        </div>
+        <div class="panel" style="margin-top: 14px">
+          <img class="zoom" src="assets/lca_unity.jpg" alt="Unity synthetic data pipeline" loading="lazy" />
+          <p class="cap">
+            The Unity pipeline: a physical lighting rig (top), a capture loop with 16 cameras and instance masks (middle), and one viewpoint
+            re-rendered from bright daylight to night (bottom).
+          </p>
+        </div>
+      </section>
+
+      <section id="method" class="wrap" aria-labelledby="method-h">
+        <div class="sec-head">
+          <div class="eyebrow">Method</div>
+          <h2 id="method-h">A feature survives only where three cues agree</h2>
+          <p class="lede">Illumination corrupts features globally, locally and structurally. LCA answers each with its own gate.</p>
+        </div>
+        <div class="two">
+          <div class="panel"><img class="zoom" src="assets/lca_module_detail.jpg" alt="LCA module architecture" loading="lazy" /></div>
+          <div style="display: grid; gap: 12px">
+            <div class="card">
+              <div class="k">Channel gate · global</div>
+              <p>Average- and max-pooled channel statistics through a shared MLP recalibrate the channels that swing with brightness and colour.</p>
+            </div>
+            <div class="card">
+              <div class="k">Spatial gate · local</div>
+              <p>A 7×7 convolution over channel-mean and channel-max maps finds shadow and highlight regions.</p>
+            </div>
+            <div class="card">
+              <div class="k">Contrast gate · structural</div>
+              <p>
+                A learned intensity projection, a <b>fixed Laplacian</b> edge detector and a small refinement recover object boundaries that low
+                contrast hides.
+              </p>
+            </div>
+            <div class="card">
+              <div class="k">Safe integration</div>
+              <p>
+                The encoder stays frozen. The output projection is zero-initialized, so training starts as an exact copy of SAM. Patching the last
+                <b>4 blocks</b> captures almost all of the gain.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="benchmarks" class="wrap" aria-labelledby="bench-h">
+        <div class="sec-head">
+          <div class="eyebrow">Benchmarks</div>
+          <h2 id="bench-h">Every backbone gets better, on every dataset</h2>
+          <p class="lede">mIoU of each frozen backbone against the same backbone with LCA and a tuned decoder (mean of three seeds).</p>
+        </div>
+        <div class="panel chart">
+          <div class="controls">
+            <div class="seg" role="group" aria-label="Backbone">
+              <button type="button" data-bb="hq" aria-pressed="true">HQ-SAM</button>
+              <button type="button" data-bb="s3" aria-pressed="false">SAM 3</button>
+            </div>
+            <div class="seg" role="group" aria-label="Stream">
+              <button type="button" data-st="C" aria-pressed="false">Clean</button>
+              <button type="button" data-st="V" aria-pressed="true">Lighting variant</button>
+            </div>
+          </div>
+          <svg id="bench" viewBox="0 0 720 300" role="img" aria-label="Bar chart of mIoU per dataset"></svg>
+          <div class="legend">
+            <span><i style="background: var(--sam)"></i>Frozen backbone</span><span><i style="background: var(--lca)"></i>+ LCA (ours)</span>
+          </div>
+        </div>
+        <div class="two" style="margin-top: 14px">
+          <div class="card">
+            <div class="k">Per instance · Cityscapes variant</div>
+            <div class="stat"><span class="grad">0.471 → 0.782</span></div>
+            <p>
+              Mean instance IoU with HQ-SAM. LCA improves <b>2,152 of 2,252 instances (95.6%)</b>, so the gain is spread across the dataset rather
+              than a few cases.
+            </p>
+          </div>
+          <div class="panel"><img class="zoom" src="assets/instance_city.jpg" alt="Per-instance IoU scatter on Cityscapes" loading="lazy" /></div>
+        </div>
+      </section>
+
+      <section id="examples" class="wrap" aria-labelledby="ex-h">
+        <div class="sec-head">
+          <div class="eyebrow">Examples</div>
+          <h2 id="ex-h">Where SAM floods, LCA isolates</h2>
+          <p class="lede">Same prompt, same re-lit image. Red is the baseline, blue is LCA, and the right panel shows where they differ.</p>
+        </div>
+        <div class="panel">
+          <div class="controls">
+            <div class="seg" role="group" aria-label="Example" id="exseg">
+              <button type="button" data-q="0" aria-pressed="true">Road</button>
+              <button type="button" data-q="1" aria-pressed="false">Sky</button>
+              <button type="button" data-q="2" aria-pressed="false">Truck</button>
+              <button type="button" data-q="3" aria-pressed="false">Athlete</button>
+              <button type="button" data-q="4" aria-pressed="false">Dark room</button>
+              <button type="button" data-q="5" aria-pressed="false">Warm light</button>
+            </div>
+          </div>
+          <img id="eximg" class="zoom" src="assets/q0.jpg" alt="Baseline versus LCA on a re-lit Cityscapes road" />
+          <p class="cap" id="excap"></p>
+        </div>
+      </section>
+
+      <section id="robustness" class="wrap" aria-labelledby="rob-h">
+        <div class="sec-head">
+          <div class="eyebrow">Robustness</div>
+          <h2 id="rob-h">LCA degrades least at the most severe lighting</h2>
+          <p class="lede">Relative mIoU drop at severity 3, 100·(clean − sev3)/clean. Lower is better.</p>
+        </div>
+        <div class="two">
+          <div class="panel">
+            <table class="heat">
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>SAM</th>
+                  <th>+Dec</th>
+                  <th>+LCA</th>
+                  <th>+LCA+Dec</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Cityscapes</td>
+                  <td>1.87</td>
+                  <td>0.95</td>
+                  <td>0.76</td>
+                  <td class="best">0.74</td>
+                </tr>
+                <tr>
+                  <td>COCO</td>
+                  <td>1.76</td>
+                  <td>0.90</td>
+                  <td>0.96</td>
+                  <td class="best">0.83</td>
+                </tr>
+                <tr>
+                  <td>VOC</td>
+                  <td>1.80</td>
+                  <td>2.33</td>
+                  <td>1.82</td>
+                  <td class="best">1.69</td>
+                </tr>
+                <tr>
+                  <td>Unity</td>
+                  <td>1.02</td>
+                  <td>1.10</td>
+                  <td>1.07</td>
+                  <td class="best">0.91</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="cap">
+              On VOC, tuning the decoder alone degrades <b>more</b> than the frozen model (2.33 vs 1.80): it improves accuracy without improving
+              robustness. LCA+Dec degrades least on all four datasets.
+            </p>
+          </div>
+          <div class="panel">
+            <img class="zoom" src="assets/robust_city.jpg" alt="Robustness analysis on Cityscapes across severity levels" loading="lazy" />
+          </div>
+        </div>
+      </section>
+
+      <section id="weather" class="wrap" aria-labelledby="wx-h">
+        <div class="sec-head">
+          <div class="eyebrow">Synthetic to real</div>
+          <h2 id="wx-h">Trained on re-lit COCO, tested on real fog, night, rain and snow</h2>
+          <p class="lede">
+            SAM 3 + LCA+Dec trained with PLAP on COCO, evaluated on real ACDC photographs with no ACDC gradient steps (mIoU, three seeds).
+          </p>
+        </div>
+        <div class="cards wx" id="wx"></div>
+      </section>
+
+      <section id="cost" class="wrap" aria-labelledby="cost-h">
+        <div class="sec-head">
+          <div class="eyebrow">Cost</div>
+          <h2 id="cost-h">A few percent of the model, a few milliseconds</h2>
+          <p class="lede">Deployment cost of LCA+Dec on one RTX 4090, fp16, batch 1, 1024×1024.</p>
+        </div>
+        <div class="cards">
+          <div class="card">
+            <div class="k">SAM · 4 blocks</div>
+            <div class="stat">+2.50 M</div>
+            <p>parameters (2.8%), +24.4 GFLOPs (5.0%), +2.6 ms</p>
+          </div>
+          <div class="card">
+            <div class="k">HQ-SAM · 10 blocks</div>
+            <div class="stat">+5.99 M</div>
+            <p>parameters (6.3%), +24.4 GFLOPs (4.9%), +2.3 ms</p>
+          </div>
+          <div class="card">
+            <div class="k">SAM 3 · 10 blocks</div>
+            <div class="stat">+10.61 M</div>
+            <p>parameters (2.3%), +54.9 GFLOPs (2.0%), +6.2 ms</p>
+          </div>
+        </div>
+        <p class="cap" style="text-align: center">
+          The absolute cost grows with the backbone while the relative cost falls, from 6.3% of a 94.8 M model to 2.3% of a 458 M one.
+        </p>
+      </section>
+
+      <section id="limits" class="wrap narrow" aria-labelledby="lim-h">
+        <div class="sec-head">
+          <div class="bar"></div>
+          <h2 id="lim-h">Limitations</h2>
+        </div>
+        <p class="lede">
+          The fixed Laplacian prior is sensitive to the signal-to-noise ratio: under genuine low-light capture, sensor noise can hide edges and
+          high-pass filtering can amplify it. PLAP re-lighting is milder than real adverse capture, so the clean-to-variant gaps understate real
+          degradation; the ACDC transfer experiment measures it directly. Batch size differs across model families, so cross-family rows report the
+          best each model reaches rather than a controlled comparison.
+        </p>
+      </section>
+
+      <section id="bibtex" class="wrap narrow" aria-labelledby="bib-h">
+        <div class="sec-head">
+          <div class="bar"></div>
+          <h2 id="bib-h">BibTeX</h2>
+        </div>
+        <pre class="bib" id="bibtext"><button class="copy" type="button" id="copybib">Copy</button>@inproceedings{liu2027lightingaware,
+  title     = {Lighting-aware Unified Model for Instance Segmentation},
+  author    = {Liu, Qisai and Das, Alloy and Jiang, Zhanhong and Waite, Joshua R. and
+               Balu, Aditya and Krishnamurthy, Adarsh and Sarkar, Soumik},
+  booktitle = {Proceedings of the IEEE/CVF Winter Conference on Applications of Computer Vision (WACV)},
+  year      = {2027},
+  note      = {arXiv:2605.20436}
+}</pre>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        Self-aware Complex Systems Lab, Iowa State University ·
+        <a href="https://alloydas.github.io/">alloydas.github.io</a>
+      </div>
+    </footer>
+
+    <dialog class="lightbox" id="lightbox" aria-label="Enlarged figure"><img alt="" /></dialog>
+
+    <script>
+      (function () {
+        // Hero: severity + ground-truth toggle
+        var sev = 0;
+        var gt = document.getElementById("gt");
+        var figs = document.querySelectorAll("#relight figure");
+        var sevBtns = document.querySelectorAll("[data-sev]");
+        function paintRelight() {
+          figs.forEach(function (f) {
+            var i = f.getAttribute("data-i");
+            f.querySelector("img").src = "assets/sev" + i + (gt.checked ? "_gt" : "") + ".jpg";
+            f.classList.toggle("on", Number(i) === sev);
+          });
+          sevBtns.forEach(function (b) {
+            b.setAttribute("aria-pressed", String(Number(b.dataset.sev) === sev));
+          });
+        }
+        sevBtns.forEach(function (b) {
+          b.addEventListener("click", function () {
+            sev = Number(b.dataset.sev);
+            paintRelight();
+          });
+        });
+        gt.addEventListener("change", paintRelight);
+        figs.forEach(function (f) {
+          f.addEventListener("click", function () {
+            sev = Number(f.getAttribute("data-i"));
+            paintRelight();
+          });
+        });
+
+        // Benchmarks chart
+        var DATA = {
+          hq: {
+            name: "HQ-SAM",
+            C: { base: [0.4737, 0.6585, 0.6131, 0.6047], lca: [0.7851, 0.8178, 0.7561, 0.8816] },
+            V: { base: [0.4713, 0.6539, 0.6078, 0.6018], lca: [0.782, 0.8153, 0.7498, 0.8722] },
+          },
+          s3: {
+            name: "SAM 3",
+            C: { base: [0.6496, 0.7607, 0.6918, 0.7325], lca: [0.7662, 0.8207, 0.7873, 0.8679] },
+            V: { base: [0.6486, 0.7602, 0.6909, 0.7284], lca: [0.7634, 0.8196, 0.7838, 0.8591] },
+          },
+        };
+        var SETS = ["Cityscapes", "COCO", "VOC", "Unity"];
+        var bb = "hq",
+          st = "V";
+        var svg = document.getElementById("bench");
+        var NS = "http://www.w3.org/2000/svg";
+        function el(tag, attrs, text) {
+          var e = document.createElementNS(NS, tag);
+          for (var k in attrs) e.setAttribute(k, attrs[k]);
+          if (text != null) e.textContent = text;
+          return e;
+        }
+        function css(v) {
+          return getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+        }
+        function drawBench() {
+          while (svg.firstChild) svg.removeChild(svg.firstChild);
+          var d = DATA[bb][st];
+          var W = 720,
+            H = 300,
+            L = 44,
+            B = 34,
+            T = 18,
+            plotH = H - B - T;
+          var y = function (v) {
+            return T + plotH * (1 - v);
+          };
+          [0, 0.25, 0.5, 0.75, 1].forEach(function (t) {
+            svg.appendChild(el("line", { x1: L, x2: W - 6, y1: y(t), y2: y(t), stroke: css("--line") }));
+            svg.appendChild(el("text", { x: L - 8, y: y(t) + 4, "text-anchor": "end", "font-size": 11, fill: css("--ink-3") }, t.toFixed(2)));
+          });
+          var gw = (W - L - 10) / SETS.length,
+            bw = Math.min(46, gw / 3.2);
+          SETS.forEach(function (s, i) {
+            var cx = L + gw * i + gw / 2;
+            [
+              ["base", css("--sam")],
+              ["lca", css("--lca")],
+            ].forEach(function (p, j) {
+              var v = d[p[0]][i];
+              var x = cx + (j === 0 ? -bw - 3 : 3);
+              svg.appendChild(el("rect", { x: x, y: y(v), width: bw, height: plotH * v, rx: 4, fill: p[1] }));
+              svg.appendChild(
+                el(
+                  "text",
+                  { x: x + bw / 2, y: y(v) - 6, "text-anchor": "middle", "font-size": 11.5, "font-weight": 600, fill: css("--ink-2") },
+                  v.toFixed(3)
+                )
+              );
+            });
+            var gain = d.lca[i] - d.base[i];
+            svg.appendChild(el("text", { x: cx, y: H - 14, "text-anchor": "middle", "font-size": 13, "font-weight": 600, fill: css("--ink") }, s));
+            svg.appendChild(el("text", { x: cx, y: H - 1, "text-anchor": "middle", "font-size": 11, fill: css("--good") }, "+" + gain.toFixed(3)));
+          });
+        }
+        document.querySelectorAll("[data-bb]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            bb = b.dataset.bb;
+            document.querySelectorAll("[data-bb]").forEach(function (o) {
+              o.setAttribute("aria-pressed", String(o === b));
+            });
+            drawBench();
+          });
+        });
+        document.querySelectorAll("[data-st]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            st = b.dataset.st;
+            document.querySelectorAll("[data-st]").forEach(function (o) {
+              o.setAttribute("aria-pressed", String(o === b));
+            });
+            drawBench();
+          });
+        });
+        drawBench();
+
+        // Light / dark toggle. Shares the "theme" setting (light, dark or system) with the main site.
+        var mq = window.matchMedia("(prefers-color-scheme: dark)");
+        var themeBtn = document.getElementById("themebtn");
+        function storedTheme() {
+          try {
+            return localStorage.getItem("theme");
+          } catch (e) {
+            return null;
+          }
+        }
+        function currentTheme() {
+          var t = document.documentElement.getAttribute("data-theme");
+          if (t === "light" || t === "dark") return t;
+          return mq.matches ? "dark" : "light";
+        }
+        function paintThemeBtn() {
+          var dark = currentTheme() === "dark";
+          themeBtn.textContent = dark ? "☀ Light" : "☾ Dark";
+          themeBtn.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+        }
+        themeBtn.addEventListener("click", function () {
+          var next = currentTheme() === "dark" ? "light" : "dark";
+          document.documentElement.setAttribute("data-theme", next);
+          try {
+            localStorage.setItem("theme", next);
+          } catch (e) {}
+          paintThemeBtn();
+          drawBench();
+        });
+        mq.addEventListener("change", function () {
+          var s = storedTheme();
+          if (s !== "light" && s !== "dark") {
+            paintThemeBtn();
+            drawBench();
+          }
+        });
+        paintThemeBtn();
+
+        // Examples
+        var EX = [
+          [
+            "Cityscapes · road · severity 1 · ΔIoU +0.761.",
+            "The baseline floods the entire road surface with high confidence (IoU 0.060). LCA recovers a compact mask aligned with the target (IoU 0.821).",
+          ],
+          [
+            "Cityscapes · sky · severity 2 · ΔIoU +0.725.",
+            "Under moderate lighting the baseline mistakes building façades for sky (IoU 0.042). LCA isolates the visible sky (IoU 0.767).",
+          ],
+          [
+            "COCO · truck · severity 2 · ΔIoU +0.756.",
+            "The baseline activates on background below the vehicle (IoU 0.046). LCA produces a well-bounded truck mask despite reflective windows (IoU 0.802).",
+          ],
+          [
+            "COCO · person · severity 2 · ΔIoU +0.700.",
+            "Low stadium lighting makes the baseline flood a rectangle of the court (IoU 0.030). LCA segments the athlete's silhouette (IoU 0.729).",
+          ],
+          [
+            "Unity · object · severity 1 · ΔIoU +0.686.",
+            "In a near-dark indoor scene the baseline returns a large false positive (IoU 0.128). LCA isolates the dim target from structural edges (IoU 0.814).",
+          ],
+          [
+            "Unity · object · severity 1 · ΔIoU +0.663.",
+            "Warm ceiling light creates a false edge that pulls the baseline across the wall (IoU 0.123). LCA ignores it and recovers the target (IoU 0.786).",
+          ],
+        ];
+        var exImg = document.getElementById("eximg"),
+          exCap = document.getElementById("excap");
+        function showEx(i) {
+          exImg.src = "assets/q" + i + ".jpg";
+          exImg.alt = EX[i][0] + " " + EX[i][1];
+          exCap.innerHTML = "<b>" + EX[i][0] + "</b> " + EX[i][1];
+          document.querySelectorAll("[data-q]").forEach(function (o) {
+            o.setAttribute("aria-pressed", String(Number(o.dataset.q) === i));
+          });
+        }
+        document.querySelectorAll("[data-q]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            showEx(Number(b.dataset.q));
+          });
+        });
+        showEx(0);
+
+        // Real weather cards
+        var WX = [
+          ["Fog", 0.7393, 0.8212],
+          ["Night", 0.6623, 0.7431],
+          ["Rain", 0.6961, 0.7777],
+          ["Snow", 0.7027, 0.8021],
+        ];
+        var wx = document.getElementById("wx");
+        WX.forEach(function (w) {
+          var c = document.createElement("div");
+          c.className = "card";
+          c.innerHTML =
+            '<div class="k">ACDC · ' +
+            w[0] +
+            "</div>" +
+            '<div class="delta">+' +
+            (w[2] - w[1]).toFixed(3) +
+            "</div>" +
+            '<div class="bars">' +
+            '<div class="row"><span>SAM 3</span><div class="track"><div class="fill" style="width:' +
+            w[1] * 100 +
+            '%;background:var(--sam)"></div></div><span>' +
+            w[1].toFixed(3) +
+            "</span></div>" +
+            '<div class="row"><span>+ LCA</span><div class="track"><div class="fill" style="width:' +
+            w[2] * 100 +
+            '%;background:var(--lca)"></div></div><span>' +
+            w[2].toFixed(3) +
+            "</span></div>" +
+            "</div>";
+          wx.appendChild(c);
+        });
+
+        // Lightbox
+        var lb = document.getElementById("lightbox");
+        document.addEventListener("click", function (e) {
+          var t = e.target;
+          if (t.classList && t.classList.contains("zoom") && lb.showModal) {
+            lb.querySelector("img").src = t.src;
+            lb.querySelector("img").alt = t.alt;
+            lb.showModal();
+          } else if (t === lb || t.parentNode === lb) {
+            lb.close();
+          }
+        });
+
+        // Copy BibTeX
+        document.getElementById("copybib").addEventListener("click", function (e) {
+          var txt = document.getElementById("bibtext").innerText.replace(/^Copy\s*/, "");
+          if (navigator.clipboard) navigator.clipboard.writeText(txt);
+          e.target.textContent = "Copied";
+          setTimeout(function () {
+            e.target.textContent = "Copy";
+          }, 1500);
+        });
+      })();
+    </script>
+  </body>
+</html>
