@@ -1,6 +1,14 @@
 # Lighting-aware Unified Model for Instance Segmentation
 
-**WACV 2027** · [Project page](https://alloydas.github.io/LCA-SAM/) · [arXiv](https://arxiv.org/abs/2605.20436) · [PDF](https://arxiv.org/pdf/2605.20436)
+<p>
+  <a href="https://alloydas.github.io/LCA-SAM/"><img alt="Project page" src="https://img.shields.io/badge/Project-Page-d97706"></a>
+  <a href="https://arxiv.org/abs/2605.20436"><img alt="arXiv" src="https://img.shields.io/badge/arXiv-2605.20436-b31b1b"></a>
+  <img alt="WACV 2027" src="https://img.shields.io/badge/WACV-2027-7c3aed">
+  <img alt="Python 3.10" src="https://img.shields.io/badge/python-3.10-3776ab">
+  <img alt="PyTorch 2.5" src="https://img.shields.io/badge/PyTorch-2.5-ee4c2c">
+</p>
+
+**[Project page](https://alloydas.github.io/LCA-SAM/) · [Paper](https://arxiv.org/abs/2605.20436) · [PDF](https://arxiv.org/pdf/2605.20436)**
 
 Qisai Liu\*, Alloy Das\*, Zhanhong Jiang, Joshua R. Waite, Aditya Balu, Adarsh Krishnamurthy, Soumik Sarkar
 Iowa State University · \*Equal contribution
@@ -11,12 +19,41 @@ Foundation models such as the Segment Anything Model (SAM) generalize well but d
   <img src="docs/assets/lca_pipeline.jpg" alt="PLAP-LCA pipeline: clean and lighting-variant images share a frozen SAM encoder with LCA modules" width="820">
 </p>
 
+## Contents
+
+[Highlights](#highlights) · [Results](#results) · [Naming](#naming) · [Repository layout](#repository-layout) · [Setup](#setup) · [Data](#data) · [Training](#training) · [Evaluation](#evaluation) · [Citation](#citation)
+
 ## Highlights
 
 - **Every backbone improves.** With HQ-SAM, lighting-variant mIoU rises from 0.471 to 0.782 on Cityscapes and from 0.602 to 0.872 on Unity. With SAM 3, it rises on all four benchmarks (Table 2 of the paper).
 - **More robust, not only more accurate.** LCA+Dec degrades least at the most severe lighting on Cityscapes, COCO, VOC and Unity.
 - **Transfers to real adverse weather.** Trained on re-lit COCO only, SAM 3 + LCA gains +0.081 to +0.099 mIoU on real ACDC fog, night, rain and snow.
 - **Small.** +2.5 M parameters on SAM (2.8%) and +10.6 M on SAM 3 (2.3%).
+
+## Results
+
+mIoU of each frozen backbone and the same backbone with LCA and a tuned decoder (C = clean, V = lighting variant; LCA rows are the mean of three seeds).
+
+| Backbone | Cityscapes C / V | COCO C / V | VOC C / V | Unity C / V |
+|---|---|---|---|---|
+| HQ-SAM | 0.474 / 0.471 | 0.659 / 0.654 | 0.613 / 0.608 | 0.605 / 0.602 |
+| **HQ-SAM + LCA** | **0.785 / 0.782** | **0.818 / 0.815** | **0.756 / 0.750** | **0.882 / 0.872** |
+| SAM 3 | 0.650 / 0.649 | 0.761 / 0.760 | 0.692 / 0.691 | 0.733 / 0.728 |
+| **SAM 3 + LCA** | **0.766 / 0.763** | **0.821 / 0.820** | **0.787 / 0.784** | **0.868 / 0.859** |
+
+Trained on re-lit COCO only and tested on real ACDC photographs with no ACDC training (SAM 3, mIoU):
+
+| Condition | SAM 3 | SAM 3 + LCA | Gain |
+|---|---|---|---|
+| Fog | 0.739 | 0.821 | +0.082 |
+| Night | 0.662 | 0.743 | +0.081 |
+| Rain | 0.696 | 0.778 | +0.082 |
+| Snow | 0.703 | 0.802 | +0.099 |
+
+<p align="center">
+  <img src="docs/assets/q0.jpg" alt="Re-lit Cityscapes road: the SAM baseline floods the road (IoU 0.060) while LCA recovers the target (IoU 0.821)" width="900">
+  <br><em>Re-lit Cityscapes: the baseline floods the road (IoU 0.060); LCA recovers the target (IoU 0.821).</em>
+</p>
 
 ## Naming
 
